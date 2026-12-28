@@ -1,0 +1,55 @@
+name: Zbuduj APK
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Wygeneruj folder android (jeśli go nie ma)
+        run: |
+          if [ ! -d android ]; then
+            flutter create --platforms=android --org pl.kibicezuzla --project-name kibice_zuzla .
+          fi
+
+      - name: Dopisz uprawnienia i nazwę
+        run: bash tool/patch_android.sh
+
+      - name: Pobierz biblioteki
+        run: flutter pub get
+
+      - name: Testy
+        run: flutter test
+
+      - name: Zbuduj APK
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+        run: |
+          if [ -z "$SUPABASE_URL" ] || [ -z "$SUPABASE_ANON_KEY" ]; then
+            echo "::error::Brak sekretów SUPABASE_URL / SUPABASE_ANON_KEY w ustawieniach repozytorium."
+            exit 1
+          fi
+          flutter build apk --release \
+            --dart-define=SUPABASE_URL="$SUPABASE_URL" \
+            --dart-define=SUPABASE_ANON_KEY="$SUPABASE_ANON_KEY"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kibice-zuzla-apk
+          path: build/app/outputs/flutter-apk/app-release.apk
