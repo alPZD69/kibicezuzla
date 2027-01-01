@@ -4,6 +4,7 @@ import '../config.dart';
 import '../format.dart';
 import '../main.dart';
 import '../models.dart';
+import 'badges_screen.dart';
 import 'match_room_screen.dart';
 import 'profile_screen.dart';
 
@@ -83,6 +84,13 @@ class _HomeScreenState extends State<HomeScreen> {
       appBar: AppBar(
         title: const Text(AppConfig.appName),
         actions: [
+          IconButton(
+            tooltip: 'Moje odznaki',
+            icon: const Icon(Icons.emoji_events_outlined),
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute(builder: (_) => const BadgesScreen()),
+            ),
+          ),
           PopupMenuButton<String>(
             onSelected: (v) {
               if (v == 'profile') _openProfile();

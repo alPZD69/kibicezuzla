@@ -11,7 +11,9 @@ Aplikacja społecznościowa dla kibiców żużla (Flutter + Supabase).
 - pokój otwarty od 12 h przed meczem do 6 h po nim, jeden raport na 2 minuty na osobę
 - zgłaszanie raportów (3 zgłoszenia = raport znika) i blokowanie kibiców
 
-Odznaki, oceny stadionów, wyjazdy i powiadomienia push to kolejne kroki.
+- **odznaki:** meldowanie w pokoju meczu (do 1 km od stadionu, od 3 h przed meczem do 4 h po starcie), 8 odznak przyznawanych automatycznie i ekran „Moje odznaki” ze statystykami
+
+Oceny stadionów, wyjazdy i powiadomienia push to kolejne kroki.
 
 ---
 
@@ -28,6 +30,8 @@ Odznaki, oceny stadionów, wyjazdy i powiadomienia push to kolejne kroki.
    - **Project URL** (np. `https://abcd1234.supabase.co`)
    - klucz **anon public** (albo **publishable**, jeśli projekt pokazuje nowe klucze).
    Nigdy nie używaj klucza `service_role` / `secret` w aplikacji.
+
+7. Odznaki: w **SQL Editor** uruchom też plik `supabase/02_odznaki.sql` (po `schema.sql`).
 
 ## Krok 2. GitHub (budowanie APK)
 
@@ -66,13 +70,16 @@ lib/
   config.dart               dane Supabase (z sekretów) i nazwa aplikacji
   models.dart               kluby, mecze, raporty, rodzaje raportów
   format.dart               daty i "5 min temu"
+  location.dart             pobieranie lokalizacji telefonu
   screens/
     auth_screen.dart        logowanie i rejestracja
     profile_screen.dart     nick i klub
     home_screen.dart        lista meczów
-    match_room_screen.dart  pokój meczu, raporty, zgłaszanie, blokowanie
+    match_room_screen.dart  pokój meczu, raporty, meldowanie, zgłaszanie, blokowanie
+    badges_screen.dart      moje odznaki i statystyki
 supabase/
   schema.sql                tabele, reguły dostępu, logika raportów
+  02_odznaki.sql            meldowanie i odznaki
   przyklad_dane.sql         przykłady dodawania klubów i meczów
 .github/workflows/build-apk.yml   budowanie APK na GitHubie
 tool/patch_android.sh             uprawnienia i nazwa w AndroidManifest

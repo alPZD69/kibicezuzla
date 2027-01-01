@@ -1,10 +1,10 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:geolocator/geolocator.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 import '../format.dart';
+import '../location.dart';
 import '../main.dart';
 import '../models.dart';
 
@@ -20,6 +20,8 @@ class MatchRoomScreen extends StatefulWidget {
 class _MatchRoomScreenState extends State<MatchRoomScreen> {
   List<Report> _reports = [];
   bool _loading = true;
+  bool _checkedIn = false;
+  bool _checkingIn = false;
   RealtimeChannel? _channel;
   Timer? _ticker;
   Timer? _debounce;
@@ -30,6 +32,7 @@ class _MatchRoomScreenState extends State<MatchRoomScreen> {
   void initState() {
     super.initState();
     _load();
+    _loadCheckin();
     _channel = supabase
         .channel('match-${widget.match.id}')
         .onPostgresChanges(
@@ -81,6 +84,62 @@ class _MatchRoomScreenState extends State<MatchRoomScreen> {
       if (!mounted) return;
       setState(() => _loading = false);
       _show('Nie udało się wczytać raportów.');
+    }
+  }
+
+  Future<void> _loadCheckin() async {
+    try {
+      final row = await supabase
+          .from('checkins')
+          .select('id')
+          .eq('match_id', widget.match.id)
+          .maybeSingle();
+      if (mounted) setState(() => _checkedIn = row != null);
+    } catch (_) {
+      // Brak informacji o meldunku nie blokuje pokoju meczu.
+    }
+  }
+
+  Future<void> _checkIn() async {
+    setState(() => _checkingIn = true);
+    final loc = await getCurrentLocation();
+    final pos = loc.position;
+    if (pos == null) {
+      if (mounted) setState(() => _checkingIn = false);
+      _show(loc.problem ?? 'Brak lokalizacji.');
+      return;
+    }
+    try {
+      final result = await supabase.rpc('check_in', params: {
+        'p_match_id': widget.match.id,
+        'p_lat': pos.latitude,
+        'p_lng': pos.longitude,
+      });
+      final badges = (result as List)
+          .map((e) => FanBadge.fromMap(Map<String, dynamic>.from(e as Map)))
+          .toList();
+      if (!mounted) return;
+      setState(() {
+        _checkedIn = true;
+        _checkingIn = false;
+      });
+      if (badges.isEmpty) {
+        _show('Zameldowano! Mecz zaliczony.');
+      } else {
+        await showDialog<void>(
+          context: context,
+          builder: (dialogContext) => _NewBadgesDialog(badges: badges),
+        );
+      }
+    } on PostgrestException catch (e) {
+      if (mounted) setState(() => _checkingIn = false);
+      if (e.message.contains('Już jesteś zameldowany')) {
+        if (mounted) setState(() => _checkedIn = true);
+      }
+      _show(e.message);
+    } catch (_) {
+      if (mounted) setState(() => _checkingIn = false);
+      _show('Nie udało się zameldować. Sprawdź internet.');
     }
   }
 
@@ -189,6 +248,10 @@ class _MatchRoomScreenState extends State<MatchRoomScreen> {
           padding: const EdgeInsets.only(bottom: 96),
           children: [
             _MatchHeader(match: m),
+            if (_checkedIn)
+              const _CheckinDone()
+            else if (m.isCheckinOpen)
+              _CheckinCard(busy: _checkingIn, onPressed: _checkIn),
             if (latestOnSite != null) _LatestOnSite(report: latestOnSite),
             if (_loading)
               const Padding(
@@ -356,28 +419,6 @@ class _NewReportSheetState extends State<_NewReportSheet> {
     super.dispose();
   }
 
-  Future<Position?> _tryGetPosition() async {
-    try {
-      if (!await Geolocator.isLocationServiceEnabled()) return null;
-      var perm = await Geolocator.checkPermission();
-      if (perm == LocationPermission.denied) {
-        perm = await Geolocator.requestPermission();
-      }
-      if (perm == LocationPermission.denied ||
-          perm == LocationPermission.deniedForever) {
-        return null;
-      }
-      return await Geolocator.getCurrentPosition(
-        locationSettings: const LocationSettings(
-          accuracy: LocationAccuracy.high,
-          timeLimit: Duration(seconds: 15),
-        ),
-      );
-    } catch (_) {
-      return null;
-    }
-  }
-
   Future<void> _send() async {
     final kind = _kind;
     if (kind == null) {
@@ -389,8 +430,7 @@ class _NewReportSheetState extends State<_NewReportSheet> {
       _error = null;
     });
 
-    Position? pos;
-    if (_useLocation) pos = await _tryGetPosition();
+    final pos = _useLocation ? (await getCurrentLocation()).position : null;
 
     try {
       final note = _note.text.trim();
@@ -476,6 +516,96 @@ class _NewReportSheetState extends State<_NewReportSheet> {
           ],
         ),
       ),
+    );
+  }
+}
+
+class _CheckinCard extends StatelessWidget {
+  const _CheckinCard({required this.busy, required this.onPressed});
+  final bool busy;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      margin: const EdgeInsets.fromLTRB(12, 4, 12, 8),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const Text('Jesteś na stadionie? Zamelduj się i zbieraj odznaki.'),
+            const SizedBox(height: 4),
+            Text('Musisz być do 1 km od stadionu.',
+                style: Theme.of(context).textTheme.bodySmall),
+            const SizedBox(height: 12),
+            FilledButton.tonalIcon(
+              onPressed: busy ? null : onPressed,
+              icon: busy
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2))
+                  : const Icon(Icons.where_to_vote),
+              label: Text(busy ? 'Sprawdzam lokalizację…' : 'Zamelduj się'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _CheckinDone extends StatelessWidget {
+  const _CheckinDone();
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+      child: Row(
+        children: [
+          Icon(Icons.verified, color: scheme.tertiary, size: 20),
+          const SizedBox(width: 6),
+          const Text('Jesteś zameldowany na tym meczu'),
+        ],
+      ),
+    );
+  }
+}
+
+class _NewBadgesDialog extends StatelessWidget {
+  const _NewBadgesDialog({required this.badges});
+  final List<FanBadge> badges;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return AlertDialog(
+      icon: Icon(Icons.emoji_events, color: scheme.primary, size: 48),
+      title: Text(badges.length == 1 ? 'Nowa odznaka!' : 'Nowe odznaki!'),
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: badges
+            .map((b) => ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: CircleAvatar(
+                    backgroundColor: scheme.primary,
+                    foregroundColor: scheme.onPrimary,
+                    child: Icon(b.iconData),
+                  ),
+                  title: Text(b.name),
+                  subtitle: Text(b.description),
+                ))
+            .toList(),
+      ),
+      actions: [
+        FilledButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Super!'),
+        ),
+      ],
     );
   }
 }

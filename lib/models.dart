@@ -69,6 +69,13 @@ class SpeedwayMatch {
   bool involves(int? clubId) =>
       clubId != null && (homeClubId == clubId || awayClubId == clubId);
 
+  /// Meldowanie: od 3 h przed do 4 h po starcie (tak samo jak w bazie).
+  bool get isCheckinOpen {
+    final now = DateTime.now();
+    return now.isAfter(startsAt.subtract(const Duration(hours: 3))) &&
+        now.isBefore(startsAt.add(const Duration(hours: 4)));
+  }
+
   /// Te same godziny co w bazie: od 12 h przed do 6 h po starcie.
   bool get isRoomOpen {
     final now = DateTime.now();
@@ -128,3 +135,41 @@ class Report {
     );
   }
 }
+
+class FanBadge {
+  final String code;
+  final String name;
+  final String description;
+  final String icon;
+
+  const FanBadge({
+    required this.code,
+    required this.name,
+    required this.description,
+    required this.icon,
+  });
+
+  factory FanBadge.fromMap(Map<String, dynamic> m) => FanBadge(
+        code: m['code'] as String,
+        name: m['name'] as String,
+        description: m['description'] as String,
+        icon: (m['icon'] as String?) ?? 'emoji_events',
+      );
+
+  IconData get iconData => _badgeIcons[icon] ?? Icons.emoji_events;
+}
+
+/// Nazwy ikon z tabeli badges -> ikony w aplikacji.
+const Map<String, IconData> _badgeIcons = {
+  'flag': Icons.flag,
+  'directions_bus': Icons.directions_bus,
+  'event_repeat': Icons.event_repeat,
+  'local_fire_department': Icons.local_fire_department,
+  'route': Icons.route,
+  'explore': Icons.explore,
+  'map': Icons.map,
+  'military_tech': Icons.military_tech,
+  'emoji_events': Icons.emoji_events,
+  'star': Icons.star,
+  'sports_motorsports': Icons.sports_motorsports,
+};
